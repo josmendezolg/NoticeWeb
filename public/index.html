@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NewsHub — Noticias en tiempo real</title>
+  <meta
+    name="description"
+    content="NewsHub: portal de noticias moderno conectado a News API mediante función serverless en Vercel."
+  />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111827'/%3E%3Cpath d='M16 18h32v6H16zm0 11h20v5H16zm0 10h20v5H16zm24-10h8v15h-8z' fill='%23ef4444'/%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,700;6..72,800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Ir al contenido principal</a>
+
+  <header class="topbar">
+    <div class="container topbar__inner">
+      <a href="/" class="brand" id="brand-reset">
+        <span class="brand__mark" aria-hidden="true">NH</span>
+        <span class="brand__text">
+          <span class="brand__name">NewsHub</span>
+          <span class="brand__sub">Titulares globales</span>
+        </span>
+      </a>
+
+      <form class="search-form" id="search-form" role="search" aria-label="Buscar noticias">
+        <label for="search-input" class="sr-only">Buscar noticias</label>
+        <svg class="search-form__icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input
+          type="search"
+          id="search-input"
+          class="search-form__input"
+          placeholder="Buscar por tema o palabra clave..."
+          autocomplete="off"
+        />
+        <button type="button" id="clear-search" class="search-form__clear hidden" aria-label="Limpiar búsqueda">
+          &times;
+        </button>
+        <button type="submit" class="search-form__btn">Buscar</button>
+      </form>
+
+      <div class="topbar__controls">
+        <div class="select-group">
+          <label for="category-select" class="sr-only">Categoría</label>
+          <select id="category-select" class="control-select" aria-label="Seleccionar categoría">
+            <option value="general">General</option>
+            <option value="business">Negocios</option>
+            <option value="technology">Tecnología</option>
+            <option value="science">Ciencia</option>
+            <option value="health">Salud</option>
+            <option value="sports">Deportes</option>
+            <option value="entertainment">Entretenimiento</option>
+          </select>
+        </div>
+
+        <div class="select-group">
+          <label for="country-select" class="sr-only">País</label>
+          <select id="country-select" class="control-select" aria-label="Seleccionar país">
+            <option value="us">Estados Unidos (us)</option>
+            <option value="mx">México (mx)</option>
+            <option value="co">Colombia (co)</option>
+            <option value="ar">Argentina (ar)</option>
+            <option value="es">España (es)</option>
+          </select>
+        </div>
+
+        <button
+          type="button"
+          id="theme-toggle"
+          class="theme-btn"
+          aria-label="Cambiar entre modo claro y oscuro"
+          title="Cambiar tema"
+        >
+          <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+          <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="container main-content">
+    <section class="feed-header">
+      <div>
+        <h1 class="feed-header__title" id="feed-title">Titulares principales</h1>
+        <p class="feed-header__subtitle" id="feed-subtitle">
+          Noticias actualizadas mediante News API
+        </p>
+      </div>
+      <div class="feed-header__meta">
+        <span class="results-badge" id="results-badge"></span>
+        <button type="button" id="refresh-btn" class="btn-secondary">Actualizar</button>
+      </div>
+    </section>
+
+    <!-- Mensaje claro de carga -->
+    <section id="loading-state" class="state-box state-box--loading hidden" role="status" aria-live="polite">
+      <div class="loading-banner">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Cargando noticias recientes...</span>
+      </div>
+      <div class="news-grid" aria-hidden="true">
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card"></div>
+      </div>
+    </section>
+
+    <!-- Mensaje claro de error -->
+    <section id="error-state" class="state-box state-box--error hidden" role="alert">
+      <h2 class="state-box__title" id="error-title">No se pudieron cargar las noticias</h2>
+      <p class="state-box__message" id="error-message"></p>
+      <div class="state-box__actions">
+        <button type="button" id="retry-btn" class="btn-primary">Reintentar</button>
+      </div>
+    </section>
+
+    <!-- Estado vacío -->
+    <section id="empty-state" class="state-box hidden" role="status">
+      <h2 class="state-box__title">Sin resultados disponibles</h2>
+      <p class="state-box__message">
+        No encontramos titulares para esta combinación de país, categoría o búsqueda. Prueba otra opción o limpia los filtros.
+      </p>
+      <div class="state-box__actions">
+        <button type="button" id="reset-filters-btn" class="btn-primary">Restablecer filtros</button>
+      </div>
+    </section>
+
+    <!-- Grilla responsive de noticias -->
+    <section id="news-grid" class="news-grid" aria-label="Lista de noticias"></section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer__inner">
+      <p><strong>NewsHub</strong> · Conectado de forma segura a <a href="https://newsapi.org" target="_blank" rel="noopener noreferrer">News API</a></p>
+      <p class="footer__note">Los artículos pertenecen a sus respectivos medios de comunicación.</p>
+    </div>
+  </footer>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>
