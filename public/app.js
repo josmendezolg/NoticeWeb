@@ -2,6 +2,17 @@
   'use strict';
 
   const THEME_STORAGE_KEY = 'newshub_theme';
+  const API_URL_STORAGE_KEY = 'newshub_api_base_url';
+
+  const CATEGORY_KEYS = [
+    'general',
+    'business',
+    'technology',
+    'science',
+    'health',
+    'sports',
+    'entertainment',
+  ];
 
   const CATEGORY_NAMES = {
     general: 'General',
@@ -29,6 +40,7 @@
     country: 'us',
     q: '',
     isLoading: false,
+    lastMode: 'api',
   };
 
   const dom = {
@@ -43,6 +55,12 @@
     feedSubtitle: document.getElementById('feed-subtitle'),
     resultsBadge: document.getElementById('results-badge'),
     refreshBtn: document.getElementById('refresh-btn'),
+    modeBanner: document.getElementById('mode-banner'),
+    modeBannerText: document.getElementById('mode-banner-text'),
+    toggleApiPanel: document.getElementById('toggle-api-panel'),
+    apiConfigForm: document.getElementById('api-config-form'),
+    apiUrlInput: document.getElementById('api-url-input'),
+    clearApiUrl: document.getElementById('clear-api-url'),
     loadingState: document.getElementById('loading-state'),
     errorState: document.getElementById('error-state'),
     errorTitle: document.getElementById('error-title'),
@@ -55,6 +73,7 @@
 
   function init() {
     initTheme();
+    syncApiConfigFromQuery();
     bindEvents();
     fetchNews();
   }
@@ -96,6 +115,33 @@
     dom.refreshBtn.addEventListener('click', fetchNews);
     dom.retryBtn.addEventListener('click', fetchNews);
     dom.resetFiltersBtn.addEventListener('click', resetFilters);
+
+    dom.toggleApiPanel.addEventListener('click', () => {
+      const isHidden = dom.apiConfigForm.classList.toggle('hidden');
+      if (!isHidden) {
+        dom.apiUrlInput.value = getConfiguredApiBaseUrl();
+        dom.apiUrlInput.focus();
+      }
+    });
+
+    dom.apiConfigForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const normalized = normalizeApiBaseUrl(dom.apiUrlInput.value);
+      if (!normalized) {
+        showError('Ingresa una URL válida de Vercel (por ejemplo: https://tu-proyecto.vercel.app).');
+        return;
+      }
+      saveApiBaseUrl(normalized);
+      dom.apiConfigForm.classList.add('hidden');
+      fetchNews();
+    });
+
+    dom.clearApiUrl.addEventListener('click', () => {
+      saveApiBaseUrl('');
+      dom.apiUrlInput.value = '';
+      dom.apiConfigForm.classList.add('hidden');
+      fetchNews();
+    });
   }
 
   function resetFilters() {
@@ -113,6 +159,98 @@
     dom.clearSearch.classList.toggle('hidden', dom.searchInput.value.trim() === '');
   }
 
+  function isStaticHost() {
+    const { protocol, hostname } = window.location;
+    return protocol === 'file:' || hostname === 'github.io' || hostname.endsWith('.github.io');
+  }
+
+  function normalizeApiBaseUrl(rawValue) {
+    if (typeof rawValue !== 'string' || !rawValue.trim()) return '';
+    try {
+      const parsed = new URL(rawValue.trim());
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+      let cleaned = `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
+      if (cleaned.toLowerCase().endsWith('/api/news')) {
+        cleaned = cleaned.slice(0, -'/api/news'.length);
+      }
+      return cleaned;
+    } catch {
+      return '';
+    }
+  }
+
+  function getSavedApiBaseUrl() {
+    try {
+      return normalizeApiBaseUrl(localStorage.getItem(API_URL_STORAGE_KEY) || '');
+    } catch {
+      return '';
+    }
+  }
+
+  function saveApiBaseUrl(url) {
+    try {
+      if (url) {
+        localStorage.setItem(API_URL_STORAGE_KEY, url);
+      } else {
+        localStorage.removeItem(API_URL_STORAGE_KEY);
+      }
+    } catch {
+      // Ignorar errores de almacenamiento
+    }
+  }
+
+  function getConfiguredApiBaseUrl() {
+    const saved = getSavedApiBaseUrl();
+    if (saved) return saved;
+    const fromConfig =
+      window.NEWSHUB_CONFIG && typeof window.NEWSHUB_CONFIG.apiBaseUrl === 'string'
+        ? window.NEWSHUB_CONFIG.apiBaseUrl
+        : '';
+    return normalizeApiBaseUrl(fromConfig);
+  }
+
+  function syncApiConfigFromQuery() {
+    const params = new URLSearchParams(window.location.search);
+    const apiParam = params.get('api');
+    if (apiParam === null) return;
+
+    const trimmed = apiParam.trim().toLowerCase();
+    if (trimmed === 'static' || trimmed === 'reset' || trimmed === '') {
+      saveApiBaseUrl('');
+      return;
+    }
+
+    const normalized = normalizeApiBaseUrl(apiParam);
+    if (normalized) {
+      saveApiBaseUrl(normalized);
+    }
+  }
+
+  function updateModeBanner(mode, details = {}) {
+    state.lastMode = mode;
+
+    if (mode === 'local-api') {
+      dom.modeBanner.classList.add('hidden');
+      return;
+    }
+
+    dom.modeBanner.classList.remove('hidden');
+
+    if (mode === 'remote-api') {
+      const hostLabel = details.apiBaseUrl || getConfiguredApiBaseUrl();
+      dom.modeBannerText.textContent = `Conectado al backend en vivo: ${hostLabel}`;
+      dom.toggleApiPanel.textContent = 'Cambiar backend';
+      dom.clearApiUrl.classList.toggle('hidden', !getSavedApiBaseUrl());
+      return;
+    }
+
+    const updatedLabel = details.generatedAt ? ` · Actualizado: ${formatDateTime(details.generatedAt)}` : '';
+    dom.modeBannerText.textContent =
+      `Modo estático (GitHub Pages): titulares en caché${updatedLabel}.`;
+    dom.toggleApiPanel.textContent = 'Conectar backend Vercel';
+    dom.clearApiUrl.classList.add('hidden');
+  }
+
   async function fetchNews() {
     if (state.isLoading) return;
     state.isLoading = true;
@@ -128,31 +266,157 @@
       params.set('q', state.q);
     }
 
-    try {
-      const response = await fetch(`/api/news?${params.toString()}`);
-      let payload = {};
-      try {
-        payload = await response.json();
-      } catch {
-        payload = {};
-      }
+    const configuredApiBaseUrl = getConfiguredApiBaseUrl();
 
-      if (!response.ok || payload.status === 'error') {
-        const errorText =
-          payload.message || getFallbackErrorMessage(response.status);
-        showError(errorText);
+    try {
+      if (configuredApiBaseUrl) {
+        updateModeBanner('remote-api', { apiBaseUrl: configuredApiBaseUrl });
+        const endpoint = `${configuredApiBaseUrl}/api/news?${params.toString()}`;
+        const result = await fetchApiEndpoint(endpoint);
+        if (result.ok) {
+          renderArticles(sanitizeArticles(result.payload.articles || []));
+        } else {
+          showError(result.errorMessage);
+        }
         return;
       }
 
-      const articles = sanitizeArticles(payload.articles || []);
-      renderArticles(articles);
-    } catch {
-      showError(
-        'No se pudo establecer conexión con el servidor. Verifica tu conexión a internet o que el backend esté activo.'
-      );
+      if (!isStaticHost()) {
+        const result = await fetchApiEndpoint(`/api/news?${params.toString()}`);
+        if (result.ok) {
+          updateModeBanner('local-api');
+          renderArticles(sanitizeArticles(result.payload.articles || []));
+          return;
+        }
+
+        // Si /api/news respondió JSON de error real (401, 429, 500, etc.), mostrarlo tal cual
+        if (result.isJsonResponse) {
+          updateModeBanner('local-api');
+          showError(result.errorMessage);
+          return;
+        }
+      }
+
+      // En GitHub Pages (o servidor puramente estático sin /api/news), usar snapshot estático
+      const staticPayload = await fetchStaticNews();
+      updateModeBanner('static', { generatedAt: staticPayload.generatedAt });
+      updateHeaderSummary('static');
+      renderArticles(sanitizeArticles(staticPayload.articles || []));
+    } catch (error) {
+      if (configuredApiBaseUrl) {
+        showError(
+          'No se pudo conectar con el backend configurado. Verifica la URL de Vercel y que la API esté activa.'
+        );
+      } else if (isStaticHost()) {
+        showError(
+          error && error.message
+            ? error.message
+            : 'No se encontraron titulares estáticos disponibles. Conecta un backend de Vercel para cargar noticias en vivo.'
+        );
+      } else {
+        showError(
+          'No se pudo establecer conexión con el servidor. Verifica tu conexión a internet o que el backend esté activo.'
+        );
+      }
     } finally {
       state.isLoading = false;
     }
+  }
+
+  async function fetchApiEndpoint(url) {
+    const response = await fetch(url);
+    const contentType = response.headers.get('content-type') || '';
+    let payload = {};
+    let isJsonResponse = contentType.includes('application/json');
+
+    try {
+      payload = await response.json();
+      if (payload && typeof payload === 'object') {
+        isJsonResponse = isJsonResponse || typeof payload.status === 'string';
+      }
+    } catch {
+      payload = {};
+      isJsonResponse = false;
+    }
+
+    if (!response.ok || payload.status === 'error') {
+      return {
+        ok: false,
+        status: response.status,
+        isJsonResponse,
+        errorMessage: payload.message || getFallbackErrorMessage(response.status),
+      };
+    }
+
+    return {
+      ok: true,
+      payload,
+    };
+  }
+
+  async function fetchStaticNews() {
+    if (!state.q) {
+      const response = await fetch(`./data/news/${state.country}-${state.category}.json`);
+      if (!response.ok) {
+        throw new Error(
+          'No hay titulares estáticos disponibles en este despliegue. Conecta tu backend de Vercel para consultar noticias en vivo.'
+        );
+      }
+      return response.json();
+    }
+
+    // Búsqueda local sobre todas las categorías del país seleccionado
+    const responses = await Promise.allSettled(
+      CATEGORY_KEYS.map(async (cat) => {
+        const res = await fetch(`./data/news/${state.country}-${cat}.json`);
+        if (!res.ok) return null;
+        return res.json();
+      })
+    );
+
+    const seen = new Set();
+    const collected = [];
+    let generatedAt = '';
+
+    for (const entry of responses) {
+      if (entry.status !== 'fulfilled' || !entry.value) continue;
+      if (!generatedAt && entry.value.generatedAt) {
+        generatedAt = entry.value.generatedAt;
+      }
+      const list = Array.isArray(entry.value.articles) ? entry.value.articles : [];
+      for (const article of list) {
+        const dedupeKey = (article.url || article.title || '').trim();
+        if (!dedupeKey || seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+        collected.push(article);
+      }
+    }
+
+    if (collected.length === 0) {
+      throw new Error(
+        'No hay datos estáticos disponibles para buscar. Conecta tu backend de Vercel para realizar búsquedas en vivo.'
+      );
+    }
+
+    const needle = normalizeSearchText(state.q);
+    const filtered = collected.filter((article) => {
+      const haystack = normalizeSearchText(
+        `${article.title || ''} ${article.description || ''} ${(article.source && article.source.name) || ''}`
+      );
+      return haystack.includes(needle);
+    });
+
+    return {
+      generatedAt,
+      articles: filtered,
+    };
+  }
+
+  function normalizeSearchText(value) {
+    return String(value || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
   }
 
   function getFallbackErrorMessage(status) {
@@ -278,16 +542,22 @@
     dom.errorState.classList.remove('hidden');
   }
 
-  function updateHeaderSummary() {
+  function updateHeaderSummary(mode = 'api') {
     const categoryLabel = CATEGORY_NAMES[state.category] || state.category;
     const countryLabel = COUNTRY_NAMES[state.country] || state.country.toUpperCase();
 
     if (state.q) {
       dom.feedTitle.textContent = `Resultados para "${state.q}"`;
-      dom.feedSubtitle.textContent = `Categoría: ${categoryLabel} · País: ${countryLabel}`;
+      dom.feedSubtitle.textContent =
+        mode === 'static'
+          ? `Búsqueda en caché estática · País: ${countryLabel}`
+          : `Categoría: ${categoryLabel} · País: ${countryLabel}`;
     } else {
       dom.feedTitle.textContent = `${categoryLabel} · ${countryLabel}`;
-      dom.feedSubtitle.textContent = 'Titulares principales actualizados vía News API';
+      dom.feedSubtitle.textContent =
+        mode === 'static'
+          ? 'Titulares principales (edición estática para GitHub Pages)'
+          : 'Titulares principales actualizados vía News API';
     }
   }
 
@@ -299,6 +569,18 @@
       day: '2-digit',
       month: 'short',
       year: 'numeric',
+    }).format(date);
+  }
+
+  function formatDateTime(isoString) {
+    if (!isoString) return '';
+    const date = new Date(isoString);
+    if (Number.isNaN(date.getTime())) return '';
+    return new Intl.DateTimeFormat('es-ES', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
     }).format(date);
   }
 

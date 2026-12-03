@@ -17,11 +17,23 @@ const FRIENDLY_HTTP_ERRORS = {
   429: 'Has alcanzado el límite de solicitudes de News API (error 429). Intenta nuevamente más tarde.',
 };
 
+function setCorsHeaders(res) {
+  const allowedOrigin = (process.env.ALLOWED_ORIGIN || '*').trim() || '*';
+  res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (allowedOrigin !== '*') {
+    res.setHeader('Vary', 'Origin');
+  }
+}
+
 /**
  * Función serverless de Vercel (y reutilizada por server.js en local).
  * Consulta https://newsapi.org/v2/top-headlines sin exponer NEWS_API_KEY en el frontend.
  */
 module.exports = async function handler(req, res) {
+  setCorsHeaders(res);
+
   if (req.method === 'OPTIONS') {
     res.setHeader('Allow', 'GET, OPTIONS');
     return res.status(204).end();

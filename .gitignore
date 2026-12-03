@@ -1,5 +1,6 @@
 .env
 .env.local
 .vercel
+_site
 node_modules
 .DS_Store
