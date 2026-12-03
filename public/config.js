@@ -4,7 +4,7 @@
 // Déjalo vacío ('') para usar /api/news en Vercel/local y el modo estático en GitHub Pages.
 window.NEWSHUB_CONFIG = Object.assign(
   {
-    apiBaseUrl: '',
+    apiBaseUrl: 'https://noticias-web-theta.vercel.app',
   },
   window.NEWSHUB_CONFIG || {}
 );
